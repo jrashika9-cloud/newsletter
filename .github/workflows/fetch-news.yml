@@ -1,0 +1,49 @@
+name: Fetch trending stories
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-news
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: ai-trending-stories/package-lock.json
+
+      - name: Install deps
+        working-directory: ai-trending-stories
+        run: npm ci || npm i
+
+      - name: Fetch and write stories.json
+        working-directory: ai-trending-stories
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/fetch-news.mjs
+
+      - name: Commit changes (if any)
+        run: |
+          git status --porcelain
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add ai-trending-stories/src/data/stories.json
+            git commit -m "chore: update stories"
+            git push
+          fi
+
